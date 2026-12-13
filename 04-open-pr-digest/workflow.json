@@ -1,0 +1,251 @@
+{
+  "name": "Open pull request digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c0790287-81de-4256-93dd-3246ba43bdb6",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const STALE_DAYS = 2;\nconst items = $input.first().json.items ?? [];\nconst now = Date.now();\nconst days = (d) => Math.floor((now - new Date(d)) / 86_400_000);\n\nconst prs = items\n  .map((pr) => ({\n    repo: pr.repository_url.split('/repos/')[1],\n    number: pr.number,\n    title: pr.title,\n    url: pr.html_url,\n    author: pr.user?.login,\n    draft: Boolean(pr.draft),\n    ageDays: days(pr.created_at),\n    idleDays: days(pr.updated_at),\n  }))\n  .sort((a, b) => b.idleDays - a.idleDays);\n\nconst stale = prs.filter((p) => !p.draft && p.idleDays >= STALE_DAYS);\nconst active = prs.filter((p) => !stale.includes(p));\nconst line = (p) =>\n  `• <${p.url}|${p.repo}#${p.number}> ${p.title}: open ${p.ageDays}d, idle ${p.idleDays}d${p.draft ? ' (draft)' : ''}`;\n\nconst message = [\n  `*Open pull requests: ${prs.length}* (${stale.length} idle ${STALE_DAYS}+ days)`,\n  ...(stale.length ? ['', '*Needs attention*', ...stale.map(line)] : []),\n  ...(active.length ? ['', '*Active*', ...active.map(line)] : []),\n].join('\\n');\n\nreturn [{ json: { total: prs.length, staleCount: stale.length, prs, message } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "c1ec140f-d7dd-4a16-82c5-f3c1ac731ac1",
+      "name": "Build digest"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ccf3a062-2c3f-46c4-9c43-0b4c6f57e05f",
+              "leftValue": "={{ $json.total }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        0
+      ],
+      "id": "a0934ed4-725e-4dfd-b655-0b6eea10ceb8",
+      "name": "Anything open?"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "dev-digest"
+        },
+        "text": "={{ $json.message }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "unfurl_links": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        896,
+        -96
+      ],
+      "id": "4b8f2cb2-b2c2-46f9-878d-e8d691d65bf6",
+      "name": "Slack digest",
+      "webhookId": "436a8467-72f8-4cb2-b88a-30ede9e625f6",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        896,
+        96
+      ],
+      "id": "effcfa07-8cc4-415d-b50d-7d2fee29f3eb",
+      "name": "Nothing open, stay quiet"
+    },
+    {
+      "parameters": {
+        "content": "Open PR digest. Weekday 09:30: GitHub search for my open PRs across all repos (read-only fine-grained token) → sorted by idle time, stale (2+ days idle) flagged → Slack. Silent when nothing is open; failures route to Error alerts.",
+        "height": 128,
+        "width": 336
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -192
+      ],
+      "id": "6d32d8b1-5689-4a90-92fb-81777a83e692",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/search/issues",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "is:pr is:open involves:Abinithishkumarprabakaran archived:false"
+            },
+            {
+              "name": "per_page",
+              "value": "50"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-pr-digest"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "63153852-df51-4aba-9d94-6ed8981d4204",
+      "name": "GitHub: my open PRs.",
+      "retryOnFail": true,
+      "credentials": {
+        "githubApi": {
+          "id": "",
+          "name": "GitHub account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "GitHub: my open PRs.",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Anything open?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything open?": {
+      "main": [
+        [
+          {
+            "node": "Slack digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing open, stay quiet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub: my open PRs.": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "7lWft5Bn9umV3gSn",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timezone": "Asia/Kolkata"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

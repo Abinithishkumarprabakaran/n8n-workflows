@@ -1,0 +1,253 @@
+{
+  "name": "Site uptime monitor (nithishkumar.dev)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "270ad1aa-db94-4000-8242-59a7c4983ef3",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { url: 'https://nithishkumar.dev/', startedAt: Date.now() } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "4ef2a391-7d3f-429f-978d-aff67e137ddb",
+      "name": "Start timer"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-uptime-monitor"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "3d10e6fd-74c7-4674-8525-493e38e5e205",
+      "name": "HTTP Request",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { url, startedAt } = $('Start timer').first().json;\nconst SLOW_MS = 8000;          // tighten once you know your normal latency\nconst FAILS_BEFORE_ALERT = 2;  // avoid alerting on a single blip\n\nconst res = $input.first().json;\nconst latencyMs = Date.now() - startedAt;\nconst body = String(res.body ?? res.data ?? '');\n\nconst problems = [];\nif (res.error) {\n  problems.push(`request failed: ${res.error.message ?? JSON.stringify(res.error)}`);\n} else {\n  if (res.statusCode !== 200) problems.push(`HTTP ${res.statusCode}`);\n  if (!body.includes('Abinithish')) problems.push('page loaded but expected text is missing');\n  if (latencyMs > SLOW_MS) problems.push(`slow response: ${latencyMs} ms`);\n}\nconst healthy = problems.length === 0;\n\n// Persists between production runs (not between manual test runs)\nconst state = $getWorkflowStaticData('global');\nstate.status ??= 'up';\nstate.fails ??= 0;\n\nconst now = new Date();\nlet alert = false;\nlet message = '';\n\nif (healthy) {\n  if (state.status === 'down') {\n    const minutes = Math.round((now - new Date(state.downSince)) / 60000);\n    alert = true;\n    message = `✅ RECOVERED: ${url} is back (${latencyMs} ms). Down for about ${minutes} min.`;\n  }\n  state.status = 'up';\n  state.fails = 0;\n  delete state.downSince;\n  delete state.firstFailAt;\n} else {\n  state.fails += 1;\n  if (state.fails === 1) state.firstFailAt = now.toISOString();\n  if (state.status === 'up' && state.fails >= FAILS_BEFORE_ALERT) {\n    state.status = 'down';\n    state.downSince = state.firstFailAt;\n    alert = true;\n    message = `🔴 DOWN: ${url}\\n${problems.join('; ')}\\nFailing since ${state.downSince} (${state.fails} failed check${state.fails === 1 ? '' : 's'} in a row).`;\n  }\n}\n\nreturn [{ json: {\n  checkedAt: now.toISOString(), url, healthy, statusCode: res.statusCode ?? null,\n  latencyMs, problems, status: state.status, consecutiveFails: state.fails, alert, message,\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "3f5b1851-d118-47f3-85f2-021323b3e673",
+      "name": "Evaluate + remember state"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "91f6f3a9-264d-4fcf-91b5-0623dd2a508e",
+              "leftValue": "={{ $json.alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        0
+      ],
+      "id": "a82f3efd-5ce6-4678-ae63-5d2ac5481c7d",
+      "name": "Send alert?"
+    },
+    {
+      "parameters": {
+        "content": "Site uptime monitor. Checks nithishkumar.dev every 30 min: HTTP status, expected page content, latency. Alerts once on down (2 failed checks in a row) and once on recovery with downtime; state kept in workflow static data. Failures route to the Error alerts workflow.",
+        "height": 128,
+        "width": 352
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        -176
+      ],
+      "id": "481ac8ec-b6fd-42dc-8d80-453c2a0ea799",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "site-alerts"
+        },
+        "text": "={{ $json.message }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "unfurl_links": false,
+          "unfurl_media": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "8e1befe1-8a27-4bd0-8403-11f969500e21",
+      "name": "Slack alert",
+      "webhookId": "32d5c639-d229-4355-aa3c-aefdceb18faf",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        96
+      ],
+      "id": "4eea1b58-b5d6-4fae-b7d5-188c62065df2",
+      "name": "Healthy, no change"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start timer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start timer": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Evaluate + remember state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate + remember state": {
+      "main": [
+        [
+          {
+            "node": "Send alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send alert?": {
+      "main": [
+        [
+          {
+            "node": "Slack alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Healthy, no change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "7lWft5Bn9umV3gSn",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timezone": "Asia/Kolkata"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
